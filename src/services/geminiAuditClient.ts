@@ -8,7 +8,7 @@ import {
 } from '../types/audit';
 
 const GEMINI_REST_ENDPOINT =
-  'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent';
+  'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent';
 
 function isGibberishOrIncomplete(text: string, minLength: number): boolean {
   const cleaned = text.trim();
@@ -313,9 +313,6 @@ Pastikan seluruh bagian terisi lengkap:
         generationConfig: {
           responseMimeType: 'application/json',
           responseSchema: AUDIT_RESPONSE_SCHEMA,
-          thinkingConfig: {
-            thinkingBudget: 0,
-          },
         },
       }),
     });
