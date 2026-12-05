@@ -1,11 +1,19 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { AlertCircle } from 'lucide-react';
 import { AuditForm } from './components/AuditForm';
 import { AuditResults } from './components/AuditResults';
 import { ByokKeyBar } from './components/ByokKeyBar';
 import { EmptyAuditState } from './components/EmptyAuditState';
+import { LicenseGate } from './components/LicenseGate';
 import { BUSINESS_PRESETS } from './data/presets';
 import { runDirectGeminiAudit } from './services/geminiAuditClient';
+import {
+  clearStoredLicense,
+  maskLicenseKey,
+  readStoredLicense,
+  verifyLicenseKey,
+  type StoredLicense,
+} from './services/licenseClient';
 import type { AuditApiResponse, AuditInput } from './types/audit';
 
 const STORAGE_KEY = 'local_offer_audit_gemini_api_key';
@@ -19,6 +27,90 @@ function readStoredApiKey(): string {
 }
 
 export default function App() {
+  const [isLicenseVerified, setIsLicenseVerified] = useState<boolean>(false);
+  const [isCheckingSavedLicense, setIsCheckingSavedLicense] = useState<boolean>(() =>
+    Boolean(readStoredLicense())
+  );
+  const [activeLicense, setActiveLicense] = useState<StoredLicense | null>(null);
+  const [licenseGateError, setLicenseGateError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (isLicenseVerified) return;
+
+    const stored = readStoredLicense();
+    if (!stored) {
+      clearStoredLicense();
+      setActiveLicense(null);
+      setIsLicenseVerified(false);
+      setIsCheckingSavedLicense(false);
+      return;
+    }
+
+    let isCancelled = false;
+    setIsCheckingSavedLicense(true);
+
+    verifyLicenseKey(stored.license_key).then((result) => {
+      if (isCancelled) return;
+
+      if (result.valid === true && result.license) {
+        setActiveLicense(result.license);
+        setLicenseGateError(null);
+        setIsLicenseVerified(true);
+        setIsCheckingSavedLicense(false);
+        return;
+      }
+
+      clearStoredLicense();
+      setActiveLicense(null);
+      setIsLicenseVerified(false);
+      setLicenseGateError(
+        result.message || 'Lisensi tidak valid atau gagal diverifikasi melalui server.'
+      );
+      setIsCheckingSavedLicense(false);
+    });
+
+    return () => {
+      isCancelled = true;
+    };
+  }, [isLicenseVerified]);
+
+  const handleResetLicense = () => {
+    clearStoredLicense();
+    setActiveLicense(null);
+    setIsLicenseVerified(false);
+    setIsCheckingSavedLicense(false);
+    setLicenseGateError(null);
+  };
+
+  if (isLicenseVerified !== true || !activeLicense) {
+    return (
+      <LicenseGate
+        initialError={licenseGateError}
+        isCheckingSavedLicense={isCheckingSavedLicense}
+        onActivated={(license) => {
+          setActiveLicense(license);
+          setLicenseGateError(null);
+          setIsCheckingSavedLicense(false);
+          setIsLicenseVerified(true);
+        }}
+      />
+    );
+  }
+
+  return (
+    <MainAuditApp
+      activeLicense={activeLicense}
+      onResetLicense={handleResetLicense}
+    />
+  );
+}
+
+interface MainAuditAppProps {
+  activeLicense: StoredLicense;
+  onResetLicense: () => void;
+}
+
+function MainAuditApp({ activeLicense, onResetLicense }: MainAuditAppProps) {
   const [savedApiKey, setSavedApiKey] = useState<string>(() => readStoredApiKey());
   const [draftApiKey, setDraftApiKey] = useState<string>(() => readStoredApiKey());
 
@@ -53,7 +145,7 @@ export default function App() {
   };
 
   const handleAuditSubmit = async (input: AuditInput) => {
-    const activeKey = (draftApiKey.trim() || savedApiKey.trim());
+    const activeKey = draftApiKey.trim() || savedApiKey.trim();
 
     if (!activeKey) {
       setErrorMessage(
@@ -169,6 +261,23 @@ export default function App() {
       </header>
 
       <main id="top" className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-6 sm:py-8 print:py-0 print:px-0">
+        {/* Active License Strip */}
+        <div className="print:hidden flex flex-wrap items-center justify-between gap-2 mb-4 px-1 text-xs text-slate-600">
+          <span>
+            Lisensi aktif:{' '}
+            <span className="font-mono font-medium text-slate-800">
+              {maskLicenseKey(activeLicense.license_key)}
+            </span>
+          </span>
+          <button
+            type="button"
+            onClick={onResetLicense}
+            className="text-xs font-medium text-slate-600 hover:text-slate-900 underline underline-offset-4 transition-colors whitespace-nowrap shrink-0 cursor-pointer min-h-[32px]"
+          >
+            Ganti / Reset Lisensi
+          </button>
+        </div>
+
         {/* BYOK API Key Bar at top of page */}
         <ByokKeyBar
           savedKey={savedApiKey}
@@ -274,7 +383,17 @@ export default function App() {
 
       <footer className="border-t border-slate-200 bg-white mt-12 print:hidden">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 py-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-xs text-slate-500">
-          <p>Audit Penawaran &amp; Visibilitas Lokal · Mode BYOK</p>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <p>Audit Penawaran &amp; Visibilitas Lokal · Mode BYOK</p>
+            <span aria-hidden="true">·</span>
+            <button
+              type="button"
+              onClick={onResetLicense}
+              className="text-slate-600 hover:text-slate-900 underline underline-offset-4 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              Ganti / Reset Lisensi
+            </button>
+          </div>
           <p>
             Kunci API hanya disimpan di browser Anda · Tanpa klaim kenaikan omset pasti
           </p>
